@@ -5650,29 +5650,39 @@ const TRAE_CN_WEB = "https://www.trae.cn/"
 // 每个命令等自己的响应再发下一个；任一命令超时、被 CDP 拒绝、WebSocket 出错
 // 或提前关闭都 reject 并带上命令名与 id（明确报错），调用方可据此重试。
 // 全部成功时 resolve 为 [{ id, method, result }]（与 commands 同序）。
-export const cdpTraeCall = (wsUrl, commands, { timeoutMs = 8000 } = {}) => {
+export const cdpTraeCall = (wsUrl, commands, { timeoutMs = 8000, signal } = {}) => {
   const promise = new Promise((resolve, reject) => {
   if (!wsUrl) { reject(new Error("cdpTraeCall: 缺少 WebSocket 调试地址")); return }
   const results = []
   let ws = null
-  let idx = 0            // 下一个要发送的命令下标（0 起）
-  let pending = null     // { id, method }：正在等待响应的命令
+  let timer = null
+  let idx = 0
+  let pending = null
   let settled = false
+  const cleanup = () => {
+    if (timer) clearTimeout(timer)
+    signal?.removeEventListener?.("abort", onAbort)
+    try { ws?.close() } catch {}
+  }
   const fail = (err) => {
     if (settled) return
     settled = true
-    clearTimeout(timer)
-    try { ws?.close() } catch {}
+    cleanup()
     reject(err)
   }
   const succeed = () => {
     if (settled) return
     settled = true
-    clearTimeout(timer)
-    try { ws.close() } catch {}
+    cleanup()
     resolve(results)
   }
-  const timer = setTimeout(() => {
+  const onAbort = () => {
+    const reason = signal?.reason
+    fail(reason instanceof Error ? reason : new DOMException("Aborted", "AbortError"))
+  }
+  if (signal?.aborted) { onAbort(); return }
+  signal?.addEventListener?.("abort", onAbort, { once: true })
+  timer = setTimeout(() => {
     fail(new Error(`cdpTraeCall: 超时 ${timeoutMs}ms，命令「${pending?.method ?? commands[idx]?.[0] ?? "-"}」（id ${pending?.id ?? idx + 1}）未收到响应`))
   }, timeoutMs)
   const sendNext = () => {
@@ -5691,8 +5701,7 @@ export const cdpTraeCall = (wsUrl, commands, { timeoutMs = 8000 } = {}) => {
   try {
     ws = new WebSocket(wsUrl)
   } catch (e) {
-    clearTimeout(timer)
-    reject(new Error(`cdpTraeCall: 无法建立 WebSocket：${e?.message ?? e}`))
+    fail(new Error(`cdpTraeCall: 无法建立 WebSocket：${e?.message ?? e}`))
     return
   }
   ws.onopen = sendNext
@@ -5700,7 +5709,7 @@ export const cdpTraeCall = (wsUrl, commands, { timeoutMs = 8000 } = {}) => {
     if (settled || !pending) return
     let msg
     try { msg = JSON.parse(typeof ev.data === "string" ? ev.data : String(ev.data)) } catch { return }
-    if (!msg || msg.id !== pending.id) return // 忽略串台的响应
+    if (!msg || msg.id !== pending.id) return
     if (msg.error) {
       fail(new Error(`cdpTraeCall: 命令「${pending.method}」（id ${pending.id}）被 CDP 拒绝：${msg.error?.message ?? JSON.stringify(msg.error)}`))
       return

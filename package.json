@@ -1,6 +1,6 @@
 {
   "name": "magpie-plugin-trae",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "description": "OpenCode provider plugins for Trae: Trae CN (trae.cn) and Trae Global (trae.ai), free tier included, with Trae's own browser sign-in",
   "type": "module",
   "main": "./index.mjs",

@@ -92,3 +92,28 @@ test('injectTraeLoginState：无 token 直接抛错；不传 cookie 时不调 St
   const allSent = instances.flatMap(w => w.sent)
   assert.ok(!allSent.some(m => m.method === 'Storage.setCookies'))
 })
+
+test('cdpTraeCall：预取消 signal 不建立连接并抛 AbortError', async () => {
+  instances.length = 0
+  instances._behavior = 'ok'
+  const ac = new AbortController()
+  ac.abort()
+  await assert.rejects(
+    cdpTraeCall('ws://mock/preabort', [['Page.enable', {}]], { timeoutMs: 1000, signal: ac.signal }),
+    (e) => e?.name === 'AbortError'
+  )
+  assert.equal(instances.length, 0)
+})
+
+test('cdpTraeCall：等待响应时取消会立即失败并关闭连接', async () => {
+  instances.length = 0
+  instances._behavior = 'timeout'
+  const ac = new AbortController()
+  const reason = new Error('user cancel')
+  const p = assert.rejects(
+    cdpTraeCall('ws://mock/aborting', [['Page.enable', {}]], { timeoutMs: 1000, signal: ac.signal }),
+    (e) => e === reason
+  )
+  setTimeout(() => ac.abort(reason), 20)
+  await p
+})
