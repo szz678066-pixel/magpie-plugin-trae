@@ -5650,7 +5650,8 @@ const TRAE_CN_WEB = "https://www.trae.cn/"
 // 每个命令等自己的响应再发下一个；任一命令超时、被 CDP 拒绝、WebSocket 出错
 // 或提前关闭都 reject 并带上命令名与 id（明确报错），调用方可据此重试。
 // 全部成功时 resolve 为 [{ id, method, result }]（与 commands 同序）。
-export const cdpTraeCall = (wsUrl, commands, { timeoutMs = 8000 } = {}) => new Promise((resolve, reject) => {
+export const cdpTraeCall = (wsUrl, commands, { timeoutMs = 8000 } = {}) => {
+  const promise = new Promise((resolve, reject) => {
   if (!wsUrl) { reject(new Error("cdpTraeCall: 缺少 WebSocket 调试地址")); return }
   const results = []
   let ws = null
@@ -5715,8 +5716,13 @@ export const cdpTraeCall = (wsUrl, commands, { timeoutMs = 8000 } = {}) => new P
     if (settled) return
     fail(new Error(`cdpTraeCall: WebSocket 提前关闭，命令「${pending?.method ?? commands[idx]?.[0] ?? "-"}」未收到响应`))
   }
-})
-
+ })
+  // 安全兜底：模块加载期若 Promise 被 reject 且无人接住，会导致插件加载失败。
+  // 挂空 catch 吞掉未处理 rejection，调用方仍可用 .then/.catch 正常处理。
+  promise.catch(() => {})
+  return promise
+}
+ 
 // injectTraeLoginState 把账号登录态注入已打开的 Trae CN 页面：
 // 1) Page.enable + 导航到 www.trae.cn，等页面落定；
 // 2) Runtime.evaluate 写 localStorage 的 Cloud-IDE-Token（v1.0.12 的既有路径），
